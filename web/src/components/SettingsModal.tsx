@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Bell, BellOff, GitBranch, LogOut, Send, X } from 'lucide-react';
 import { api } from '../api';
+import { GitHubConnectBox } from './GitHubConnectBox';
 import type { GitStatus, MeResponse } from '../types';
 
 interface Props {
@@ -28,9 +29,6 @@ export function SettingsModal({ open, me, onClose, onLogout }: Props) {
   const [busy, setBusy] = useState(false);
 
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
-  const [ghToken, setGhToken] = useState('');
-  const [gitName, setGitName] = useState('');
-  const [gitEmail, setGitEmail] = useState('');
   const [gitMsg, setGitMsg] = useState('');
   const [gitBusy, setGitBusy] = useState(false);
 
@@ -99,22 +97,6 @@ export function SettingsModal({ open, me, onClose, onLogout }: Props) {
       setStatusMsg('Test notification dispatched!');
     } catch (e) {
       setStatusMsg(e instanceof Error ? e.message : String(e));
-    }
-  };
-
-  const connectGitHub = async () => {
-    if (!ghToken.trim()) return;
-    setGitBusy(true);
-    setGitMsg('');
-    try {
-      const st = await api.gitLogin(ghToken.trim(), gitName.trim(), gitEmail.trim());
-      setGitStatus(st);
-      setGhToken('');
-      setGitMsg('GitHub connected.');
-    } catch (e) {
-      setGitMsg(e instanceof Error ? e.message : String(e));
-    } finally {
-      setGitBusy(false);
     }
   };
 
@@ -250,37 +232,13 @@ export function SettingsModal({ open, me, onClose, onLogout }: Props) {
               )}
             </div>
           ) : (
-            <div className="space-y-2">
-              <input
-                type="password"
-                value={ghToken}
-                onChange={(e) => setGhToken(e.target.value)}
-                placeholder="GitHub token (ghp_... / github_pat_...)"
-                className="w-full rounded-xl bg-black/30 border border-white/10 px-3 py-2 text-xs font-mono focus:outline-none focus:border-sky-500"
-              />
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  value={gitName}
-                  onChange={(e) => setGitName(e.target.value)}
-                  placeholder="Git name (opt)"
-                  className="rounded-xl bg-black/30 border border-white/10 px-3 py-1.5 text-xs focus:outline-none focus:border-sky-500"
-                />
-                <input
-                  value={gitEmail}
-                  onChange={(e) => setGitEmail(e.target.value)}
-                  placeholder="Git email (opt)"
-                  className="rounded-xl bg-black/30 border border-white/10 px-3 py-1.5 text-xs focus:outline-none focus:border-sky-500"
-                />
-              </div>
-              <button
-                type="button"
-                disabled={gitBusy || !ghToken.trim()}
-                onClick={() => void connectGitHub()}
-                className="w-full py-2 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-white text-xs font-semibold"
-              >
-                Connect GitHub
-              </button>
-            </div>
+            <GitHubConnectBox
+              showAuthorFields
+              onConnected={(st) => {
+                setGitStatus(st);
+                setGitMsg('GitHub connected.');
+              }}
+            />
           )}
           {gitMsg && <p className="text-[11px] text-zinc-300">{gitMsg}</p>}
         </div>

@@ -6,6 +6,7 @@ import { Sidebar } from './components/Sidebar';
 import { ChatView } from './components/ChatView';
 import { Composer } from './components/Composer';
 import { NewChatModal } from './components/NewChatModal';
+import { ReposModal } from './components/ReposModal';
 import { DiffDrawer } from './components/DiffDrawer';
 import { UsageModal } from './components/UsageModal';
 import { ToolsModal } from './components/ToolsModal';
@@ -49,6 +50,8 @@ export function App() {
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [newChatOpen, setNewChatOpen] = useState(false);
+  const [newChatCwd, setNewChatCwd] = useState<string | undefined>(undefined);
+  const [reposOpen, setReposOpen] = useState(false);
   const [diffOpen, setDiffOpen] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -317,7 +320,14 @@ export function App() {
         sessions={sessions}
         activeId={activeId}
         onSelect={setActiveId}
-        onNewChat={() => setNewChatOpen(true)}
+        onNewChat={() => {
+          setNewChatCwd(undefined);
+          setNewChatOpen(true);
+        }}
+        onNewChatInWorkspace={(cwd) => {
+          setNewChatCwd(cwd);
+          setNewChatOpen(true);
+        }}
         onTogglePin={async (ses) => {
           const updated = await api.patchSession(ses.id, { pinned: !ses.pinned });
           setSessions((prev) => sortSessions([updated, ...prev.filter((s) => s.id !== updated.id)]));
@@ -328,6 +338,7 @@ export function App() {
           setSessions((prev) => prev.filter((s) => s.id !== ses.id));
           if (activeId === ses.id) setActiveId('');
         }}
+        onOpenRepos={() => setReposOpen(true)}
         onOpenTools={() => setToolsOpen(true)}
         onOpenUsage={() => setUsageOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
@@ -378,11 +389,26 @@ export function App() {
 
       <NewChatModal
         open={newChatOpen}
+        initialCwd={newChatCwd}
         onClose={() => setNewChatOpen(false)}
+        onManageRepos={() => {
+          setNewChatOpen(false);
+          setReposOpen(true);
+        }}
         onCreate={async (opts) => {
           const ses = await api.createSession(opts);
           setSessions((prev) => sortSessions([ses, ...prev]));
           setActiveId(ses.id);
+        }}
+      />
+
+      <ReposModal
+        open={reposOpen}
+        onClose={() => setReposOpen(false)}
+        onStartChat={(cwd) => {
+          setReposOpen(false);
+          setNewChatCwd(cwd);
+          setNewChatOpen(true);
         }}
       />
 

@@ -113,6 +113,8 @@ func (s *Server) Handler() http.Handler {
 	// Workspaces & git diff.
 	api.HandleFunc("GET /api/v1/workspaces", s.handleListWorkspaces)
 	api.HandleFunc("POST /api/v1/workspaces", s.handleCreateWorkspace)
+	api.HandleFunc("POST /api/v1/workspaces/pull", s.handlePullWorkspace)
+	api.HandleFunc("DELETE /api/v1/workspaces", s.handleDeleteWorkspace)
 	api.HandleFunc("GET /api/v1/workspaces/files", s.handleSearchFiles)
 	api.HandleFunc("GET /api/v1/workspaces/diff", s.handleGitDiff)
 	api.HandleFunc("GET /api/v1/workspaces/branches", s.handleListBranches)
@@ -120,8 +122,11 @@ func (s *Server) Handler() http.Handler {
 	// GitHub & Git auth/repo integration.
 	api.HandleFunc("GET /api/v1/git/status", s.handleGitStatus)
 	api.HandleFunc("POST /api/v1/git/login", s.handleGitLogin)
+	api.HandleFunc("POST /api/v1/git/login/device", s.handleGitDeviceLoginStart)
+	api.HandleFunc("GET /api/v1/git/login/device", s.handleGitDeviceLoginStatus)
 	api.HandleFunc("POST /api/v1/git/logout", s.handleGitLogout)
 	api.HandleFunc("GET /api/v1/git/repos", s.handleListGHRepos)
+	api.HandleFunc("POST /api/v1/git/repos", s.handleCreateGHRepo)
 	api.HandleFunc("POST /api/v1/git/clone", s.handleCloneGHRepo)
 
 	// Quota usage.
@@ -568,6 +573,68 @@ func (s *Server) handleCloneGHRepo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, info)
+}
+
+func (s *Server) handleGitDeviceLoginStart(w http.ResponseWriter, r *http.Request) {
+	state, err := s.ws.StartGHDeviceLogin(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error(), "state": state})
+		return
+	}
+	writeJSON(w, http.StatusOK, state)
+}
+
+func (s *Server) handleGitDeviceLoginStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"state":  s.ws.GetGHDeviceLoginState(),
+		"status": s.ws.GitStatus(r.Context()),
+	})
+}
+
+func (s *Server) handleCreateGHRepo(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Private     bool   `json:"private"`
+	}
+	if !decodeJSON(w, r, maxJSONBody, &req) {
+		return
+	}
+	info, err := s.ws.CreateGHRepo(r.Context(), req.Name, req.Description, req.Private)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, info)
+}
+
+func (s *Server) handlePullWorkspace(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Cwd string `json:"cwd"`
+	}
+	if !decodeJSON(w, r, maxJSONBody, &req) {
+		return
+	}
+	info, err := s.ws.PullWorkspace(r.Context(), req.Cwd)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) handleDeleteWorkspace(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Cwd string `json:"cwd"`
+	}
+	if !decodeJSON(w, r, maxJSONBody, &req) {
+		return
+	}
+	if err := s.ws.DeleteLocalWorkspace(r.Context(), req.Cwd); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {

@@ -103,3 +103,33 @@ func TestListBranchesAndPrepareWorktree(t *testing.T) {
 		t.Fatalf("expected README.md inside worktree: %v", err)
 	}
 }
+
+func TestParseGHDeviceLineAndDeleteLocalWorkspace(t *testing.T) {
+	code, url := parseGHDeviceLine("! First copy your one-time code: A1B2-C3D4")
+	if code != "A1B2-C3D4" || url != "" {
+		t.Fatalf("unexpected parse result: code=%q url=%q", code, url)
+	}
+	code, url = parseGHDeviceLine("Open this URL to continue in your web browser: https://github.com/login/device")
+	if code != "" || url != "https://github.com/login/device" {
+		t.Fatalf("unexpected url parse result: code=%q url=%q", code, url)
+	}
+
+	root := t.TempDir()
+	mgr, err := NewManager(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.DeleteLocalWorkspace(context.Background(), root); err == nil {
+		t.Fatal("expected deleting workspace root to fail")
+	}
+	sub := filepath.Join(root, "clone-a")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.DeleteLocalWorkspace(context.Background(), sub); err != nil {
+		t.Fatalf("expected deleting subdir to succeed: %v", err)
+	}
+	if _, err := os.Stat(sub); !os.IsNotExist(err) {
+		t.Fatalf("expected subdir removed, err=%v", err)
+	}
+}

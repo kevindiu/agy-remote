@@ -105,6 +105,13 @@ export interface GitStatus {
   gitEmail?: string;
 }
 
+export interface GHDeviceLoginState {
+  status: 'idle' | 'starting' | 'waiting_browser' | 'done' | 'failed' | string;
+  code?: string;
+  url?: string;
+  message?: string;
+}
+
 export interface GHRepo {
   nameWithOwner: string;
   name: string;

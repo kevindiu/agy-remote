@@ -3,6 +3,7 @@ import type {
   BranchList,
   CreateSessionOptions,
   DiffResult,
+  GHDeviceLoginState,
   GHRepo,
   GitStatus,
   InstalledTool,
@@ -136,6 +137,10 @@ export const api = {
     req<BranchList>(`/api/v1/workspaces/branches?cwd=${encodeURIComponent(cwd)}`),
 
   gitStatus: () => req<GitStatus>('/api/v1/git/status'),
+  gitDeviceLoginStart: () =>
+    req<GHDeviceLoginState>('/api/v1/git/login/device', { method: 'POST' }),
+  gitDeviceLoginStatus: () =>
+    req<{ state: GHDeviceLoginState; status: GitStatus }>('/api/v1/git/login/device'),
   gitLogin: (token: string, gitName?: string, gitEmail?: string) =>
     req<GitStatus>('/api/v1/git/login', {
       method: 'POST',
@@ -146,10 +151,25 @@ export const api = {
     req<{ repos: GHRepo[] }>(
       `/api/v1/git/repos?q=${encodeURIComponent(q)}${refresh ? '&refresh=true' : ''}`
     ),
+  createGHRepo: (name: string, description: string, isPrivate: boolean) =>
+    req<WorkspaceInfo>('/api/v1/git/repos', {
+      method: 'POST',
+      body: JSON.stringify({ name, description, private: isPrivate }),
+    }),
   cloneGHRepo: (repo: string, name?: string) =>
     req<WorkspaceInfo>('/api/v1/git/clone', {
       method: 'POST',
       body: JSON.stringify({ repo, name: name ?? '' }),
+    }),
+  pullWorkspace: (cwd: string) =>
+    req<WorkspaceInfo>('/api/v1/workspaces/pull', {
+      method: 'POST',
+      body: JSON.stringify({ cwd }),
+    }),
+  deleteWorkspace: (cwd: string) =>
+    req<{ ok: boolean }>('/api/v1/workspaces', {
+      method: 'DELETE',
+      body: JSON.stringify({ cwd }),
     }),
 
   usage: (refresh = false) => req<UsageResponse>(`/api/v1/usage${refresh ? '?refresh=true' : ''}`),

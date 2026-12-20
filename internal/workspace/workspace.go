@@ -55,6 +55,10 @@ type Manager struct {
 	ghMu       sync.Mutex
 	ghRepos    []GHRepo
 	ghCachedAt time.Time
+
+	ghLoginMu    sync.Mutex
+	ghLoginCmd   *exec.Cmd
+	ghLoginState GHDeviceLoginState
 }
 
 func NewManager(root string) (*Manager, error) {

@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
+  ChevronDown,
+  ChevronRight,
+  FolderGit2,
   Pin,
   Plus,
   Search,
@@ -19,8 +22,10 @@ interface Props {
   activeId: string;
   onSelect: (id: string) => void;
   onNewChat: () => void;
+  onNewChatInWorkspace: (cwd: string) => void;
   onTogglePin: (ses: Session) => void;
   onDelete: (ses: Session) => void;
+  onOpenRepos: () => void;
   onOpenTools: () => void;
   onOpenUsage: () => void;
   onOpenSettings: () => void;
@@ -43,10 +48,27 @@ function statusDot(ses: Session) {
   return <span className="h-2 w-2 rounded-full bg-zinc-600 shrink-0" title="Idle" />;
 }
 
-function basename(p: string) {
-  if (!p) return '';
-  const parts = p.split('/').filter(Boolean);
-  return parts[parts.length - 1] ?? p;
+function workspaceLabel(cwd: string) {
+  if (!cwd) return 'General';
+  const normalized = cwd.replace(/\/+$/, '');
+  const wtMarker = '/.worktrees/';
+  const wtIdx = normalized.indexOf(wtMarker);
+  if (wtIdx >= 0) {
+    const wtName = normalized.slice(wtIdx + wtMarker.length).split('/')[0] ?? '';
+    return wtName || 'worktree';
+  }
+  const parts = normalized.split('/').filter(Boolean);
+  return parts[parts.length - 1] ?? cwd;
+}
+
+interface WorkspaceGroup {
+  cwd: string;
+  label: string;
+  sessions: Session[];
+  latestMs: number;
+  hasApproval: boolean;
+  hasRunning: boolean;
+  hasUnread: boolean;
 }
 
 export function Sidebar({
@@ -56,8 +78,10 @@ export function Sidebar({
   activeId,
   onSelect,
   onNewChat,
+  onNewChatInWorkspace,
   onTogglePin,
   onDelete,
+  onOpenRepos,
   onOpenTools,
   onOpenUsage,
   onOpenSettings,
@@ -65,6 +89,7 @@ export function Sidebar({
 }: Props) {
   const [query, setQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchResult[] | null>(null);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     const q = query.trim();
@@ -88,14 +113,42 @@ export function Sidebar({
     : sessions.map((s) => ({ ses: s, snippet: s.lastMessagePreview }));
 
   const pinned = items.filter((i) => i.ses.pinned);
-  const rest = items.filter((i) => !i.ses.pinned);
+  const unpinned = items.filter((i) => !i.ses.pinned);
 
-  const renderItem = ({ ses, snippet }: { ses: Session; snippet?: string }) => {
+  const groups = useMemo<WorkspaceGroup[]>(() => {
+    if (searchResults) return [];
+    const map = new Map<string, WorkspaceGroup>();
+    for (const { ses } of unpinned) {
+      const key = ses.cwd || '__general__';
+      let g = map.get(key);
+      if (!g) {
+        g = {
+          cwd: ses.cwd,
+          label: workspaceLabel(ses.cwd),
+          sessions: [],
+          latestMs: 0,
+          hasApproval: false,
+          hasRunning: false,
+          hasUnread: false,
+        };
+        map.set(key, g);
+      }
+      g.sessions.push(ses);
+      const ms = new Date(ses.updatedAt).getTime();
+      if (ms > g.latestMs) g.latestMs = ms;
+      if (ses.status === 'waiting_permission') g.hasApproval = true;
+      if (ses.status === 'running') g.hasRunning = true;
+      if (ses.unreadCount > 0) g.hasUnread = true;
+    }
+    return Array.from(map.values()).sort((a, b) => b.latestMs - a.latestMs);
+  }, [unpinned, searchResults]);
+
+  const renderItem = ({ ses, snippet }: { ses: Session; snippet?: string }, showWorkspaceTag: boolean) => {
     const active = ses.id === activeId;
     return (
       <div
         key={ses.id}
-        className={`group flex items-start gap-2.5 rounded-xl px-3 py-2.5 cursor-pointer transition ${
+        className={`group flex items-start gap-2.5 rounded-xl px-2.5 py-2 cursor-pointer transition ${
           active
             ? 'bg-sky-500/15 text-white border border-sky-500/30'
             : 'hover:bg-white/5 text-zinc-200 border border-transparent'
@@ -118,9 +171,9 @@ export function Sidebar({
             )}
           </div>
           <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-zinc-400">
-            {ses.cwd && (
-              <span className="px-1.5 py-0.5 rounded bg-white/5 text-zinc-400 truncate max-w-[120px]">
-                {basename(ses.cwd)}
+            {showWorkspaceTag && ses.cwd && (
+              <span className="px-1.5 py-0.5 rounded bg-white/5 text-zinc-400 truncate max-w-[110px] shrink-0">
+                {workspaceLabel(ses.cwd)}
               </span>
             )}
             {snippet && <span className="truncate">{snippet}</span>}
@@ -207,38 +260,113 @@ export function Sidebar({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-4">
+        <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-3">
           {pinned.length > 0 && (
-            <div className="space-y-1">
-              <div className="px-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+            <div className="space-y-0.5">
+              <div className="px-2 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
                 Pinned
               </div>
-              {pinned.map(renderItem)}
+              {pinned.map((item) => renderItem(item, true))}
             </div>
           )}
-          <div className="space-y-1">
-            {pinned.length > 0 && (
-              <div className="px-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                Conversations
-              </div>
-            )}
-            {rest.map(renderItem)}
-            {items.length === 0 && (
-              <div className="px-3 py-8 text-center text-xs text-zinc-500">
-                {searchResults ? 'No matching conversations' : 'No chats yet. Start one above!'}
-              </div>
-            )}
-          </div>
+
+          {searchResults ? (
+            <div className="space-y-0.5">
+              {unpinned.map((item) => renderItem(item, true))}
+              {items.length === 0 && (
+                <div className="px-3 py-8 text-center text-xs text-zinc-500">
+                  No matching conversations
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {groups.map((g) => {
+                const key = g.cwd || '__general__';
+                const isCollapsed = Boolean(collapsed[key]);
+                return (
+                  <div key={key} className="space-y-0.5">
+                    <div className="flex items-center gap-1 px-1.5 py-1 rounded-lg hover:bg-white/5 group">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }))
+                        }
+                        className="flex items-center gap-1.5 min-w-0 flex-1 text-left"
+                      >
+                        {isCollapsed ? (
+                          <ChevronRight className="h-3.5 w-3.5 text-zinc-500 shrink-0" />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5 text-zinc-500 shrink-0" />
+                        )}
+                        <FolderGit2 className="h-3.5 w-3.5 text-sky-400/80 shrink-0" />
+                        <span className="text-[11px] font-semibold text-zinc-300 truncate">
+                          {g.label}
+                        </span>
+                        <span className="text-[10px] text-zinc-500 shrink-0">
+                          {g.sessions.length}
+                        </span>
+                        {isCollapsed && (
+                          <span className="ml-auto flex items-center gap-1">
+                            {g.hasApproval && <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />}
+                            {!g.hasApproval && g.hasRunning && <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />}
+                            {!g.hasApproval && !g.hasRunning && g.hasUnread && <span className="h-2 w-2 rounded-full bg-sky-400" />}
+                          </span>
+                        )}
+                      </button>
+                      {g.cwd && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onNewChatInWorkspace(g.cwd);
+                            onClose();
+                          }}
+                          className="p-1 rounded-md hover:bg-white/10 text-zinc-500 hover:text-sky-300 shrink-0"
+                          title={`New chat in ${g.label}`}
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    {!isCollapsed && (
+                      <div className="space-y-0.5 pl-2">
+                        {g.sessions.map((ses) =>
+                          renderItem({ ses, snippet: ses.lastMessagePreview }, false)
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              {items.length === 0 && (
+                <div className="px-3 py-8 text-center text-xs text-zinc-500">
+                  No chats yet. Start one above!
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
-        <div className="grid grid-cols-3 gap-1 p-2 border-t border-white/10 bg-[#0b0d12]/60">
+        <div className="grid grid-cols-4 gap-1 p-2 border-t border-white/10 bg-[#0b0d12]/60">
+          <button
+            type="button"
+            onClick={() => {
+              onOpenRepos();
+              onClose();
+            }}
+            className="flex flex-col items-center gap-1 py-2 rounded-xl text-[10px] text-zinc-300 hover:bg-white/10 transition"
+          >
+            <FolderGit2 className="h-4 w-4 text-amber-400" />
+            Repos
+          </button>
           <button
             type="button"
             onClick={() => {
               onOpenTools();
               onClose();
             }}
-            className="flex flex-col items-center gap-1 py-2 rounded-xl text-[11px] text-zinc-300 hover:bg-white/10 transition"
+            className="flex flex-col items-center gap-1 py-2 rounded-xl text-[10px] text-zinc-300 hover:bg-white/10 transition"
           >
             <Wrench className="h-4 w-4 text-sky-400" />
             Tools
@@ -249,7 +377,7 @@ export function Sidebar({
               onOpenUsage();
               onClose();
             }}
-            className="flex flex-col items-center gap-1 py-2 rounded-xl text-[11px] text-zinc-300 hover:bg-white/10 transition"
+            className="flex flex-col items-center gap-1 py-2 rounded-xl text-[10px] text-zinc-300 hover:bg-white/10 transition"
           >
             <BarChart3 className="h-4 w-4 text-emerald-400" />
             Usage
@@ -260,7 +388,7 @@ export function Sidebar({
               onOpenSettings();
               onClose();
             }}
-            className="flex flex-col items-center gap-1 py-2 rounded-xl text-[11px] text-zinc-300 hover:bg-white/10 transition"
+            className="flex flex-col items-center gap-1 py-2 rounded-xl text-[10px] text-zinc-300 hover:bg-white/10 transition"
           >
             <Settings className="h-4 w-4 text-zinc-400" />
             Settings
