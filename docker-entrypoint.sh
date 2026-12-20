@@ -15,4 +15,8 @@ if [ -n "${EXTRA_PATH:-}" ]; then
   export PATH="${EXTRA_PATH}:${PATH}"
 fi
 
+if [ -n "${GH_TOKEN:-}" ] && command -v gh >/dev/null 2>&1; then
+  gh auth setup-git >/dev/null 2>&1 || true
+fi
+
 exec /usr/local/bin/agy-remote "$@"

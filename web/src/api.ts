@@ -1,6 +1,10 @@
 import type {
   AgyLoginState,
+  BranchList,
+  CreateSessionOptions,
   DiffResult,
+  GHRepo,
+  GitStatus,
   InstalledTool,
   MeResponse,
   OutdatedTool,
@@ -74,10 +78,10 @@ export const api = {
     req<{ sessions: Session[]; pendingPermissions: PendingPermission[] }>(
       `/api/v1/sessions${sync ? '?sync=true' : ''}`
     ),
-  createSession: (cwd: string, title?: string) =>
+  createSession: (opts: CreateSessionOptions) =>
     req<Session>('/api/v1/sessions', {
       method: 'POST',
-      body: JSON.stringify({ cwd, title }),
+      body: JSON.stringify(opts),
     }),
   patchSession: (id: string, patch: { title?: string; pinned?: boolean; archived?: boolean }) =>
     req<Session>(`/api/v1/sessions/${encodeURIComponent(id)}`, {
@@ -128,6 +132,25 @@ export const api = {
       `/api/v1/workspaces/files?cwd=${encodeURIComponent(cwd)}&q=${encodeURIComponent(q)}`
     ),
   gitDiff: (cwd: string) => req<DiffResult>(`/api/v1/workspaces/diff?cwd=${encodeURIComponent(cwd)}`),
+  listBranches: (cwd: string) =>
+    req<BranchList>(`/api/v1/workspaces/branches?cwd=${encodeURIComponent(cwd)}`),
+
+  gitStatus: () => req<GitStatus>('/api/v1/git/status'),
+  gitLogin: (token: string, gitName?: string, gitEmail?: string) =>
+    req<GitStatus>('/api/v1/git/login', {
+      method: 'POST',
+      body: JSON.stringify({ token, gitName: gitName ?? '', gitEmail: gitEmail ?? '' }),
+    }),
+  gitLogout: () => req<{ ok: boolean }>('/api/v1/git/logout', { method: 'POST' }),
+  listGHRepos: (q = '', refresh = false) =>
+    req<{ repos: GHRepo[] }>(
+      `/api/v1/git/repos?q=${encodeURIComponent(q)}${refresh ? '&refresh=true' : ''}`
+    ),
+  cloneGHRepo: (repo: string, name?: string) =>
+    req<WorkspaceInfo>('/api/v1/git/clone', {
+      method: 'POST',
+      body: JSON.stringify({ repo, name: name ?? '' }),
+    }),
 
   usage: (refresh = false) => req<UsageResponse>(`/api/v1/usage${refresh ? '?refresh=true' : ''}`),
 

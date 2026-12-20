@@ -413,6 +413,32 @@ func (m *Manager) StartPrune() Job {
 	})
 }
 
+// RestoreMissing inspects global mise config and asynchronously installs any missing tools
+// (e.g. after recreating the tools volume or restoring config.toml on a new host).
+func (m *Manager) RestoreMissing(ctx context.Context) (Job, bool, error) {
+	if !m.Available() {
+		return Job{}, false, nil
+	}
+	list, err := m.List(ctx)
+	if err != nil {
+		return Job{}, false, err
+	}
+	missing := 0
+	for _, t := range list {
+		if !t.Installed {
+			missing++
+		}
+	}
+	if missing == 0 {
+		return Job{}, false, nil
+	}
+	job := m.enqueue("restore", fmt.Sprintf("%d missing tool(s)", missing), [][]string{
+		{"install"},
+		{"reshim"},
+	})
+	return job, true, nil
+}
+
 func (m *Manager) enqueue(action, target string, commands [][]string) Job {
 	id := fmt.Sprintf("job-%d-%d", time.Now().Unix(), m.jobSeq.Add(1))
 	job := Job{

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/kevindiu/agy-remote/internal/acp"
@@ -105,12 +106,18 @@ type Hub struct {
 	push   PushSender
 	logger *slog.Logger
 
-	mu          sync.Mutex
-	loaded      map[string]bool
-	activeTurns map[string]bool
-	permissions map[string]acp.PendingPermission // key: sessionID + ":" + requestID
-	buffers     map[string]*chunkBuffer
-	subs        map[string]*Subscriber
+	mu           sync.Mutex
+	loaded       map[string]bool
+	activeTurns  map[string]bool
+	permissions  map[string]acp.PendingPermission // key: sessionID + ":" + requestID
+	buffers      map[string]*chunkBuffer
+	subs         map[string]*Subscriber
+	shuttingDown atomic.Bool
+}
+
+// MarkShuttingDown marks the hub as restarting so interrupted ACP turns show a friendly notice.
+func (h *Hub) MarkShuttingDown() {
+	h.shuttingDown.Store(true)
 }
 
 func NewHub(client *acp.Client, st Store, notifier PushSender, logger *slog.Logger) *Hub {
@@ -422,6 +429,16 @@ func (h *Hub) runPromptTurn(sessionID string, parts []acp.PromptPart) {
 	h.mu.Unlock()
 
 	if err != nil {
+		if h.shuttingDown.Load() {
+			noticePayload, _ := json.Marshal(map[string]any{"text": "Server restarted — send a message to continue"})
+			if ev, aerr := h.store.AppendEvent(ctx, sessionID, "error", noticePayload); aerr == nil {
+				h.broadcastSessionEvent(sessionID, ev)
+			}
+			if ses, serr := h.store.SetSessionStatus(ctx, sessionID, "idle"); serr == nil {
+				h.broadcastSessionUpdated(ses)
+			}
+			return
+		}
 		errPayload, _ := json.Marshal(map[string]any{"text": err.Error()})
 		if ev, aerr := h.store.AppendEvent(ctx, sessionID, "error", errPayload); aerr == nil {
 			h.broadcastSessionEvent(sessionID, ev)

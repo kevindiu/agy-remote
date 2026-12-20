@@ -115,6 +115,14 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("POST /api/v1/workspaces", s.handleCreateWorkspace)
 	api.HandleFunc("GET /api/v1/workspaces/files", s.handleSearchFiles)
 	api.HandleFunc("GET /api/v1/workspaces/diff", s.handleGitDiff)
+	api.HandleFunc("GET /api/v1/workspaces/branches", s.handleListBranches)
+
+	// GitHub & Git auth/repo integration.
+	api.HandleFunc("GET /api/v1/git/status", s.handleGitStatus)
+	api.HandleFunc("POST /api/v1/git/login", s.handleGitLogin)
+	api.HandleFunc("POST /api/v1/git/logout", s.handleGitLogout)
+	api.HandleFunc("GET /api/v1/git/repos", s.handleListGHRepos)
+	api.HandleFunc("POST /api/v1/git/clone", s.handleCloneGHRepo)
 
 	// Quota usage.
 	api.HandleFunc("GET /api/v1/usage", s.handleUsage)
@@ -212,8 +220,21 @@ func (s *Server) handleAgyAuthCode(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error(), "login": st})
 		return
 	}
+	signedIn := s.cli.AuthStatus(r.Context())
+	if signedIn {
+		go func() {
+			if s.acp != nil && !s.acp.IsRunning() {
+				sctx, scancel := context.WithTimeout(context.Background(), 20*time.Second)
+				_ = s.acp.Start(sctx)
+				scancel()
+			}
+			syncCtx, syncCancel := context.WithTimeout(context.Background(), 10*time.Second)
+			_ = s.hub.SyncSessions(syncCtx)
+			syncCancel()
+		}()
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"signedIn": s.cli.AuthStatus(r.Context()),
+		"signedIn": signedIn,
 		"login":    st,
 	})
 }
@@ -236,8 +257,12 @@ func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Cwd   string `json:"cwd"`
-		Title string `json:"title"`
+		Cwd         string `json:"cwd"`
+		Title       string `json:"title"`
+		Branch      string `json:"branch"`
+		NewBranch   string `json:"newBranch"`
+		Pull        bool   `json:"pull"`
+		UseWorktree bool   `json:"useWorktree"`
 	}
 	if !decodeJSON(w, r, maxJSONBody, &req) {
 		return
@@ -246,6 +271,20 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
+	}
+	if req.Branch != "" || req.NewBranch != "" || req.Pull || req.UseWorktree {
+		info, perr := s.ws.PrepareWorkspace(r.Context(), workspace.PrepareOptions{
+			Cwd:         cwd,
+			Branch:      req.Branch,
+			NewBranch:   req.NewBranch,
+			Pull:        req.Pull,
+			UseWorktree: req.UseWorktree,
+		})
+		if perr != nil {
+			writeErr(w, http.StatusBadRequest, perr)
+			return
+		}
+		cwd = info.Path
 	}
 	ses, err := s.hub.CreateSession(r.Context(), cwd, strings.TrimSpace(req.Title))
 	if err != nil {
@@ -463,6 +502,72 @@ func (s *Server) handleGitDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, diff)
+}
+
+func (s *Server) handleListBranches(w http.ResponseWriter, r *http.Request) {
+	cwd := r.URL.Query().Get("cwd")
+	res, err := s.ws.ListBranches(r.Context(), cwd)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleGitStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.ws.GitStatus(r.Context()))
+}
+
+func (s *Server) handleGitLogin(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Token    string `json:"token"`
+		GitName  string `json:"gitName"`
+		GitEmail string `json:"gitEmail"`
+	}
+	if !decodeJSON(w, r, maxJSONBody, &req) {
+		return
+	}
+	st, err := s.ws.GHLoginWithToken(r.Context(), req.Token, req.GitName, req.GitEmail)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *Server) handleGitLogout(w http.ResponseWriter, r *http.Request) {
+	if err := s.ws.GHLogout(r.Context()); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleListGHRepos(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query().Get("q")
+	refresh := r.URL.Query().Get("refresh") == "true"
+	repos, err := s.ws.ListGHRepos(r.Context(), q, refresh)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"repos": repos})
+}
+
+func (s *Server) handleCloneGHRepo(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Repo string `json:"repo"`
+		Name string `json:"name"`
+	}
+	if !decodeJSON(w, r, maxJSONBody, &req) {
+		return
+	}
+	info, err := s.ws.CloneGHRepo(r.Context(), req.Repo, req.Name)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, info)
 }
 
 func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {

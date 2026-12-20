@@ -32,6 +32,7 @@ export function App() {
   const viewportHeight = useVisualViewport();
   const [loading, setLoading] = useState(true);
   const [needsPassword, setNeedsPassword] = useState(false);
+  const [authError, setAuthError] = useState('');
   const [pwInput, setPwInput] = useState('');
   const [pwError, setPwError] = useState('');
   const [me, setMe] = useState<MeResponse | null>(null);
@@ -63,6 +64,7 @@ export function App() {
       const info = await api.me();
       setMe(info);
       setNeedsPassword(false);
+      setAuthError('');
       if (info.agySignedIn) {
         const listRes = await api.listSessions(true);
         const sorted = sortSessions(listRes.sessions);
@@ -80,6 +82,9 @@ export function App() {
     } catch (e) {
       if (e instanceof ApiError && e.status === 401 && e.needsPw) {
         setNeedsPassword(true);
+        setAuthError('');
+      } else if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+        setAuthError(e.message || 'Unauthorized');
       }
     } finally {
       setLoading(false);
@@ -269,6 +274,34 @@ export function App() {
     );
   }
 
+  if (authError) {
+    return (
+      <div className="min-h-dvh flex items-center justify-center bg-[#0b0d12] px-4 safe-top safe-bottom">
+        <div className="w-full max-w-sm rounded-3xl border border-white/10 bg-[#131722] p-6 space-y-4 shadow-2xl">
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 rounded-xl bg-rose-500/15 flex items-center justify-center text-rose-400">
+              <Lock className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="font-semibold text-base">Unauthorized</h1>
+              <p className="text-xs text-zinc-400">Access denied by server</p>
+            </div>
+          </div>
+          <div className="text-xs rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 px-3 py-2 break-words">
+            {authError}
+          </div>
+          <button
+            type="button"
+            onClick={() => void bootstrap()}
+            className="w-full py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-semibold text-sm"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (me && !me.agySignedIn) {
     return <AgyLoginGate onSignedIn={() => void bootstrap()} />;
   }
@@ -346,8 +379,8 @@ export function App() {
       <NewChatModal
         open={newChatOpen}
         onClose={() => setNewChatOpen(false)}
-        onCreate={async (cwd, title) => {
-          const ses = await api.createSession(cwd, title);
+        onCreate={async (opts) => {
+          const ses = await api.createSession(opts);
           setSessions((prev) => sortSessions([ses, ...prev]));
           setActiveId(ses.id);
         }}

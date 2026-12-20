@@ -390,6 +390,15 @@ func (s *Store) ResetUnread(ctx context.Context, id string) (Session, error) {
 	return scanSession(row)
 }
 
+// ResetInterruptedSessions clears stale running/waiting statuses left behind by a prior restart.
+func (s *Store) ResetInterruptedSessions(ctx context.Context) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE sessions SET status = 'idle'
+		WHERE status IN ('running', 'waiting_permission')
+	`)
+	return err
+}
+
 func (s *Store) DeleteSession(ctx context.Context, id string) error {
 	tag, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE id = $1`, id)
 	if err != nil {

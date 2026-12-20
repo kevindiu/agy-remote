@@ -17,4 +17,5 @@ web/dist/
 # Local data
 data/
 tmp/
+docker-compose.override.yml
 .DS_Store

@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -50,6 +51,10 @@ type DiffResult struct {
 // Manager safely operates within a configured root directory.
 type Manager struct {
 	root string
+
+	ghMu       sync.Mutex
+	ghRepos    []GHRepo
+	ghCachedAt time.Time
 }
 
 func NewManager(root string) (*Manager, error) {

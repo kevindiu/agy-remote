@@ -133,3 +133,46 @@ esac
 		t.Fatal("timed out waiting for install job")
 	}
 }
+
+func TestRestoreMissing(t *testing.T) {
+	dir := t.TempDir()
+	// 1. All installed -> no-op
+	allOK := filepath.Join(dir, "mise-ok")
+	if err := os.WriteFile(allOK, []byte("#!/bin/sh\necho '{\"go\":[{\"version\":\"1.24.0\",\"installed\":true,\"active\":true}]}'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, started, err := NewManager(allOK).RestoreMissing(context.Background()); err != nil || started {
+		t.Fatalf("expected no restore job, started=%v err=%v", started, err)
+	}
+
+	// 2. Missing tool -> launches async restore job
+	missing := filepath.Join(dir, "mise-missing")
+	if err := os.WriteFile(missing, []byte(`#!/bin/sh
+case "$1" in
+  ls) echo '{"go":[{"version":"1.24.0","installed":false,"active":false}]}' ;;
+  install) echo "installed missing" ;;
+  reshim) echo "reshimmed" ;;
+esac
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mgr := NewManager(missing)
+	doneCh := make(chan Job, 2)
+	mgr.OnJobUpdate = func(j Job) {
+		if j.Status == "succeeded" || j.Status == "failed" {
+			doneCh <- j
+		}
+	}
+	job, started, err := mgr.RestoreMissing(context.Background())
+	if err != nil || !started {
+		t.Fatalf("expected restore job to start, started=%v err=%v", started, err)
+	}
+	select {
+	case finished := <-doneCh:
+		if finished.ID != job.ID || finished.Action != "restore" || finished.Status != "succeeded" {
+			t.Fatalf("unexpected finished restore job: %+v", finished)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for restore job")
+	}
+}

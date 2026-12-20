@@ -52,6 +52,9 @@ func main() {
 		logger.Error("failed to migrate postgres", "err", err)
 		os.Exit(1)
 	}
+	if err := st.ResetInterruptedSessions(ctx); err != nil {
+		logger.Warn("failed to reset interrupted session statuses", "err", err)
+	}
 
 	notifier := push.NewNotifier(st, cfg.VAPIDSubject, cfg.PushWebhookURL, logger)
 	if err := notifier.EnsureKeys(ctx); err != nil {
@@ -75,6 +78,15 @@ func main() {
 			Job:  job,
 		})
 	}
+	go func() {
+		rctx, rcancel := context.WithTimeout(ctx, 20*time.Second)
+		defer rcancel()
+		if job, started, err := toolsMgr.RestoreMissing(rctx); err != nil {
+			logger.Warn("mise auto-restore check failed", "err", err)
+		} else if started {
+			logger.Info("mise auto-restore started", "jobId", job.ID, "target", job.Target)
+		}
+	}()
 
 	cli := clihelper.New(cfg.AgyBin)
 
@@ -90,7 +102,10 @@ func main() {
 		syncCancel()
 	}
 	startCancel()
-	defer func() { _ = acpClient.Stop() }()
+	defer func() {
+		hub.MarkShuttingDown()
+		_ = acpClient.Stop()
+	}()
 
 	staticFS, err := web.DistFS()
 	if err != nil {
@@ -198,6 +213,7 @@ func main() {
 	select {
 	case <-ctx.Done():
 		logger.Info("shutting down gracefully")
+		hub.MarkShuttingDown()
 	case err := <-errCh:
 		if err != nil {
 			logger.Error("http server error", "err", err)

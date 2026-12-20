@@ -41,6 +41,7 @@ services:
       - WORKSPACES_DIR=/workspaces
       - VAPID_SUBJECT=${VAPID_SUBJECT:-}
       - PUSH_WEBHOOK_URL=${PUSH_WEBHOOK_URL:-}
+      - GH_TOKEN=${GH_TOKEN:-}
       # Uncomment for native embedded tsnet mode (TAILSCALE_MODE=tsnet):
       # - TS_HOSTNAME=${TS_HOSTNAME:-agy}
       # - TS_AUTHKEY=${TS_AUTHKEY:-}
@@ -71,7 +72,7 @@ services:
       - agy-internal
     shm_size: 128mb
     volumes:
-      - agy-postgres-data:/var/lib/postgresql/data
+      - agy-postgres-data:/var/lib/postgresql
     environment:
       - TZ=${TZ:-UTC}
       - POSTGRES_USER=${AGY_DB_USER:-agy}

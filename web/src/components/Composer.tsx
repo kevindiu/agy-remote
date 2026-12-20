@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowUp,
   ImagePlus,
@@ -244,7 +245,7 @@ export function Composer({ session, onSend, onCancel, onSetConfig }: Props) {
               }
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && window.innerWidth >= 768) {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && window.innerWidth >= 768) {
                 e.preventDefault();
                 submit();
               }
@@ -276,54 +277,56 @@ export function Composer({ session, onSend, onCancel, onSetConfig }: Props) {
         </div>
       </div>
 
-      {/* Bottom sheet picker for model / thinking level / mode */}
-      {picker && (
-        <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
-          onClick={() => setPicker(null)}
-        >
+      {/* Bottom sheet picker rendered via portal so backdrop-blur on Composer cannot clip fixed positioning */}
+      {picker &&
+        createPortal(
           <div
-            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#131722] border border-white/10 p-4 safe-bottom max-h-[75vh] flex flex-col"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setPicker(null)}
           >
-            <div className="flex items-center justify-between pb-3 border-b border-white/10">
-              <span className="font-semibold text-sm">{picker.name}</span>
-              <button
-                type="button"
-                onClick={() => setPicker(null)}
-                className="p-1 rounded-lg hover:bg-white/10 text-zinc-400"
-              >
-                <X className="h-4 w-4" />
-              </button>
+            <div
+              className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#131722] border border-white/10 p-4 safe-bottom max-h-[80dvh] flex flex-col"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between pb-3 border-b border-white/10 shrink-0">
+                <span className="font-semibold text-sm">{picker.name}</span>
+                <button
+                  type="button"
+                  onClick={() => setPicker(null)}
+                  className="p-1 rounded-lg hover:bg-white/10 text-zinc-400"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="mt-2 flex-1 min-h-0 overflow-y-auto space-y-1">
+                {picker.options.map((choice) => {
+                  const selected = choice.value === picker.currentValue;
+                  return (
+                    <button
+                      key={choice.value}
+                      type="button"
+                      onClick={() => {
+                        onSetConfig(picker.id, choice.value);
+                        setPicker(null);
+                      }}
+                      className={`w-full text-left px-3 py-2.5 rounded-xl transition ${
+                        selected
+                          ? 'bg-sky-500/20 border border-sky-500/40 text-white'
+                          : 'hover:bg-white/5 border border-transparent text-zinc-200'
+                      }`}
+                    >
+                      <div className="text-sm font-medium">{choice.name}</div>
+                      {choice.description && (
+                        <div className="text-xs text-zinc-400 mt-0.5">{choice.description}</div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div className="mt-2 overflow-y-auto space-y-1">
-              {picker.options.map((choice) => {
-                const selected = choice.value === picker.currentValue;
-                return (
-                  <button
-                    key={choice.value}
-                    type="button"
-                    onClick={() => {
-                      onSetConfig(picker.id, choice.value);
-                      setPicker(null);
-                    }}
-                    className={`w-full text-left px-3 py-2.5 rounded-xl transition ${
-                      selected
-                        ? 'bg-sky-500/20 border border-sky-500/40 text-white'
-                        : 'hover:bg-white/5 border border-transparent text-zinc-200'
-                    }`}
-                  >
-                    <div className="text-sm font-medium">{choice.name}</div>
-                    {choice.description && (
-                      <div className="text-xs text-zinc-400 mt-0.5">{choice.description}</div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

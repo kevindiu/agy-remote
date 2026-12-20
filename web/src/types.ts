@@ -97,6 +97,40 @@ export interface WorkspaceInfo {
   dirtyCount: number;
 }
 
+export interface GitStatus {
+  signedIn: boolean;
+  login?: string;
+  viaEnv: boolean;
+  gitName?: string;
+  gitEmail?: string;
+}
+
+export interface GHRepo {
+  nameWithOwner: string;
+  name: string;
+  url: string;
+  isPrivate: boolean;
+  defaultBranch: string;
+  updatedAt: string;
+  description: string;
+  localPath?: string;
+}
+
+export interface BranchList {
+  isGit: boolean;
+  current: string;
+  branches: string[];
+}
+
+export interface CreateSessionOptions {
+  cwd: string;
+  title?: string;
+  branch?: string;
+  newBranch?: string;
+  pull?: boolean;
+  useWorktree?: boolean;
+}
+
 export interface DiffResult {
   cwd: string;
   branch: string;

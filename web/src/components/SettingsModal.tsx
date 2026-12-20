@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Bell, BellOff, LogOut, Send, X } from 'lucide-react';
+import { Bell, BellOff, GitBranch, LogOut, Send, X } from 'lucide-react';
 import { api } from '../api';
-import type { MeResponse } from '../types';
+import type { GitStatus, MeResponse } from '../types';
 
 interface Props {
   open: boolean;
@@ -26,6 +26,18 @@ export function SettingsModal({ open, me, onClose, onLogout }: Props) {
   const [pushSupported] = useState(() => 'serviceWorker' in navigator && 'PushManager' in window);
   const [statusMsg, setStatusMsg] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
+  const [ghToken, setGhToken] = useState('');
+  const [gitName, setGitName] = useState('');
+  const [gitEmail, setGitEmail] = useState('');
+  const [gitMsg, setGitMsg] = useState('');
+  const [gitBusy, setGitBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    api.gitStatus().then(setGitStatus).catch(() => {});
+  }, [open]);
 
   useEffect(() => {
     if (!open || !pushSupported) return;
@@ -90,13 +102,44 @@ export function SettingsModal({ open, me, onClose, onLogout }: Props) {
     }
   };
 
+  const connectGitHub = async () => {
+    if (!ghToken.trim()) return;
+    setGitBusy(true);
+    setGitMsg('');
+    try {
+      const st = await api.gitLogin(ghToken.trim(), gitName.trim(), gitEmail.trim());
+      setGitStatus(st);
+      setGhToken('');
+      setGitMsg('GitHub connected.');
+    } catch (e) {
+      setGitMsg(e instanceof Error ? e.message : String(e));
+    } finally {
+      setGitBusy(false);
+    }
+  };
+
+  const disconnectGitHub = async () => {
+    setGitBusy(true);
+    setGitMsg('');
+    try {
+      await api.gitLogout();
+      const st = await api.gitStatus();
+      setGitStatus(st);
+      setGitMsg('Disconnected from GitHub.');
+    } catch (e) {
+      setGitMsg(e instanceof Error ? e.message : String(e));
+    } finally {
+      setGitBusy(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#131722] border border-white/10 p-4 safe-bottom space-y-4"
+        className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#131722] border border-white/10 p-4 safe-bottom space-y-4 max-h-[88dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
@@ -172,6 +215,74 @@ export function SettingsModal({ open, me, onClose, onLogout }: Props) {
             </div>
           )}
           {statusMsg && <p className="text-[11px] text-zinc-300">{statusMsg}</p>}
+        </div>
+
+        <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-3.5 space-y-3">
+          <div className="flex items-center gap-2 text-sm font-semibold">
+            <GitBranch className="h-4 w-4 text-sky-400" />
+            GitHub &amp; Git
+          </div>
+          {gitStatus?.signedIn ? (
+            <div className="space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-zinc-400">Account</span>
+                <span className="font-mono text-emerald-400">
+                  @{gitStatus.login || 'connected'}{gitStatus.viaEnv ? ' (env)' : ''}
+                </span>
+              </div>
+              {(gitStatus.gitName || gitStatus.gitEmail) && (
+                <div className="flex justify-between gap-2">
+                  <span className="text-zinc-400">Commit author</span>
+                  <span className="font-mono text-zinc-200 truncate">
+                    {gitStatus.gitName} {gitStatus.gitEmail ? `<${gitStatus.gitEmail}>` : ''}
+                  </span>
+                </div>
+              )}
+              {!gitStatus.viaEnv && (
+                <button
+                  type="button"
+                  disabled={gitBusy}
+                  onClick={() => void disconnectGitHub()}
+                  className="w-full py-2 rounded-xl bg-white/10 hover:bg-rose-500/20 text-zinc-200 hover:text-rose-200 text-xs font-medium disabled:opacity-40"
+                >
+                  Disconnect GitHub
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <input
+                type="password"
+                value={ghToken}
+                onChange={(e) => setGhToken(e.target.value)}
+                placeholder="GitHub token (ghp_... / github_pat_...)"
+                className="w-full rounded-xl bg-black/30 border border-white/10 px-3 py-2 text-xs font-mono focus:outline-none focus:border-sky-500"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  value={gitName}
+                  onChange={(e) => setGitName(e.target.value)}
+                  placeholder="Git name (opt)"
+                  className="rounded-xl bg-black/30 border border-white/10 px-3 py-1.5 text-xs focus:outline-none focus:border-sky-500"
+                />
+                <input
+                  value={gitEmail}
+                  onChange={(e) => setGitEmail(e.target.value)}
+                  placeholder="Git email (opt)"
+                  className="rounded-xl bg-black/30 border border-white/10 px-3 py-1.5 text-xs focus:outline-none focus:border-sky-500"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={gitBusy || !ghToken.trim()}
+                onClick={() => void connectGitHub()}
+                className="w-full py-2 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-white text-xs font-semibold"
+              >
+                Connect GitHub
+              </button>
+            </div>
+          )}
+          {gitMsg && <p className="text-[11px] text-zinc-300">{gitMsg}</p>}
         </div>
 
         {me?.passwordEnabled && (
