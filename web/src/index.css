@@ -1,0 +1,84 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: dark;
+}
+
+html.light {
+  color-scheme: light;
+}
+
+body {
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.prose-agy pre {
+  background: #11131a;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0.75rem;
+  padding: 0.75rem;
+  overflow-x: auto;
+  font-size: 0.8rem;
+}
+
+html.light .prose-agy pre {
+  background: #f4f4f5;
+  border-color: rgba(0, 0, 0, 0.08);
+}
+
+.prose-agy code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.85em;
+}
+
+.prose-agy :not(pre) > code {
+  background: rgba(148, 163, 184, 0.16);
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.35rem;
+}
+
+.prose-agy p {
+  margin: 0.45rem 0;
+}
+
+.prose-agy ul, .prose-agy ol {
+  padding-left: 1.25rem;
+  margin: 0.45rem 0;
+}
+
+.prose-agy ul {
+  list-style: disc;
+}
+
+.prose-agy ol {
+  list-style: decimal;
+}
+
+.prose-agy a {
+  color: #38bdf8;
+  text-decoration: underline;
+}
+
+.prose-agy table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.5rem 0;
+  font-size: 0.82rem;
+}
+
+.prose-agy th, .prose-agy td {
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  padding: 0.35rem 0.5rem;
+}

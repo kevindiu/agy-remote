@@ -1,0 +1,111 @@
+name: agy-remote
+
+x-logging: &default-logging
+  logging:
+    driver: "json-file"
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  agy-remote:
+    <<: *default-logging
+    build: .
+    image: ${AGY_IMAGE:-ghcr.io/kevindiu/agy-remote:latest}
+    container_name: agy-remote
+    restart: unless-stopped
+    stop_grace_period: 30s
+    # Optional golink labels if you use tailscale/golink:
+    # labels:
+    #   golink.short: agy
+    #   golink.port: "7443"
+    networks:
+      - agy-net
+      - agy-internal
+    volumes:
+      # Small high-value state (.gemini/, mise/config.toml, tsnet/) — safe for backup
+      - ./data/agy-remote:/data
+      # Fast native ext4 named volumes on OrbStack (keeps heavy repos/JDKs out of virtiofs & cloud backups)
+      - agy-workspaces:/workspaces
+      - agy-tools:/opt/tools
+    environment:
+      - TZ=${TZ:-UTC}
+      - TAILSCALE_MODE=${TAILSCALE_MODE:-http}
+      - LISTEN_ADDR=:8087
+      - HEALTH_LISTEN_ADDR=${HEALTH_LISTEN_ADDR:-127.0.0.1:8087}
+      - TRUST_PROXY_HEADERS=true
+      - ALLOWED_TAILSCALE_USERS=${ALLOWED_TAILSCALE_USERS:-}
+      - APP_PASSWORD=${AGY_APP_PASSWORD:-}
+      - SESSION_SECRET=${SESSION_SECRET:-}
+      - DATABASE_URL=postgres://${AGY_DB_USER:-agy}:${AGY_DB_PASSWORD:?AGY_DB_PASSWORD must be set}@agy-postgres:5432/${AGY_DB_NAME:-agy_remote}?sslmode=disable
+      - WORKSPACES_DIR=/workspaces
+      - VAPID_SUBJECT=${VAPID_SUBJECT:-}
+      - PUSH_WEBHOOK_URL=${PUSH_WEBHOOK_URL:-}
+      # Uncomment for native embedded tsnet mode (TAILSCALE_MODE=tsnet):
+      # - TS_HOSTNAME=${TS_HOSTNAME:-agy}
+      # - TS_AUTHKEY=${TS_AUTHKEY:-}
+    # Required only when using TAILSCALE_MODE=tsnet alongside AdGuard Home:
+    # dns:
+    #   - 9.9.9.10
+    #   - 1.1.1.1
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+          pids: 1024
+    depends_on:
+      agy-postgres:
+        condition: service_healthy
+
+  agy-postgres:
+    <<: *default-logging
+    image: postgres:19-alpine
+    container_name: agy-postgres
+    restart: unless-stopped
+    stop_grace_period: 30s
+    networks:
+      - agy-internal
+    shm_size: 128mb
+    volumes:
+      - agy-postgres-data:/var/lib/postgresql/data
+    environment:
+      - TZ=${TZ:-UTC}
+      - POSTGRES_USER=${AGY_DB_USER:-agy}
+      - POSTGRES_PASSWORD=${AGY_DB_PASSWORD:?AGY_DB_PASSWORD must be set}
+      - POSTGRES_DB=${AGY_DB_NAME:-agy_remote}
+      - POSTGRES_INITDB_ARGS=--data-checksums
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          pids: 256
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\" || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+networks:
+  agy-net:
+  agy-internal:
+    internal: true
+
+volumes:
+  agy-postgres-data:
+  agy-workspaces:
+  agy-tools:

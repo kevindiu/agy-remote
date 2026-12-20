@@ -1,0 +1,13 @@
+.git
+.github
+web/node_modules
+web/dist
+data
+.env
+.env.*
+!.env.example
+*.local
+tmp
+bin
+dist
+.DS_Store
